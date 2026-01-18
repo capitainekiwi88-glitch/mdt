@@ -179,7 +179,7 @@ export interface CriminalRecord {
 }
 
 // Report types
-export type ReportType = 'arrest' | 'incident' | 'complaint' | 'case_file';
+export type ReportType = 'arrest' | 'incident' | 'complaint' | 'case_file' | 'medical' | 'administrative';
 
 // Linked entities
 export interface LinkedEntity {
@@ -300,8 +300,63 @@ export interface CaseFile {
   updatedAt: string;
 }
 
+// Medical Report (for LSDPH and LSFD)
+export interface MedicalReport {
+  id: string;
+  type: 'medical';
+  title: string;
+  patientId: string;
+  patientName: string;
+  medicalRecordNumber?: string;
+  visitDate: string;
+  location: string;
+  chiefComplaint: string;
+  diagnosis: string;
+  treatment: string;
+  medications?: string[];
+  vitalSigns?: {
+    bloodPressure?: string;
+    heartRate?: number;
+    temperature?: number;
+    oxygenSaturation?: number;
+  };
+  attendingPhysician: string;
+  attendingPhysicianId: string;
+  linkedEntities: LinkedEntity[];
+  evidence: Evidence[]; // Medical images, test results
+  notes: string;
+  department: Department;
+  status: 'active' | 'completed' | 'archived';
+  followUpRequired: boolean;
+  followUpDate?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// Administrative Report (for Government)
+export interface AdministrativeReport {
+  id: string;
+  type: 'administrative';
+  title: string;
+  documentType: 'license' | 'permit' | 'registration' | 'certificate' | 'other';
+  citizenId: string;
+  citizenName: string;
+  description: string;
+  issueDate: string;
+  expiryDate?: string;
+  issuingOfficer: string;
+  issuingOfficerId: string;
+  linkedEntities: LinkedEntity[];
+  evidence: Evidence[]; // Documents, forms
+  notes: string;
+  department: Department;
+  status: 'pending' | 'approved' | 'rejected' | 'expired';
+  createdAt: string;
+  updatedAt: string;
+}
+
 // Union type for all reports
-export type Report = ArrestReport | IncidentReport | ComplaintReport | CaseFile;
+export type Report = ArrestReport | IncidentReport | ComplaintReport | CaseFile | MedicalReport | AdministrativeReport;
 
 // Vehicle record (criminal history for vehicles)
 export interface VehicleRecord {

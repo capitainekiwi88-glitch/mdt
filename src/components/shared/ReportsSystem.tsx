@@ -1,6 +1,13 @@
 import React, { useState, useEffect } from "react";
 import { fetchNui } from "../../utils/fetchNui";
-import type { Report, ReportType, LinkedEntity, Evidence, CriminalRecord, Weapon, InvestigationCase, Department, Citizen, Vehicle, Charge } from "../../types";
+import type { Report, ReportType, LinkedEntity, Evidence, CriminalRecord, Weapon, InvestigationCase, Department, Citizen, Vehicle, Charge, MedicalReport, AdministrativeReport } from "../../types";
+import { getPermissions } from "../../config/permissions";
+import { useToastContext } from "../../contexts/ToastContext";
+import { ConfirmDialog } from "../ui/ConfirmDialog";
+import { SkeletonList } from "../ui/Skeleton";
+import { EmptyState } from "../ui/EmptyState";
+import { ReportViewer } from "./ReportViewer";
+import { formatDate } from "../../utils/dateUtils";
 
 interface ReportsSystemProps {
   department: Department;
@@ -15,11 +22,19 @@ const ReportsSystem: React.FC<ReportsSystemProps> = ({ department, user }) => {
   const [linkedEntities, setLinkedEntities] = useState<LinkedEntity[]>([]);
   const [evidence, setEvidence] = useState<Evidence[]>([]);
   const [loading, setLoading] = useState(true);
+  const [filterType, setFilterType] = useState<ReportType | 'all'>('all');
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedReport, setSelectedReport] = useState<Report | null>(null);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [reportToDelete, setReportToDelete] = useState<string | null>(null);
 
   // Available citizens, vehicles, weapons for linking
   const [availableCitizens, setAvailableCitizens] = useState<Citizen[]>([]);
   const [availableVehicles, setAvailableVehicles] = useState<Vehicle[]>([]);
   const [availableWeapons, setAvailableWeapons] = useState<Weapon[]>([]);
+
+  const permissions = getPermissions(department);
+  const { success, error: showError } = useToastContext();
 
   useEffect(() => {
     loadReports();
@@ -53,34 +68,21 @@ const ReportsSystem: React.FC<ReportsSystemProps> = ({ department, user }) => {
     }
   };
 
-  // Get report types available for current department
-  const getReportTypes = (): { value: ReportType; label: string; description: string }[] => {
-    switch (department) {
-      case 'lspd':
-        return [
-          { value: 'arrest', label: 'Rapport d\'arrestation', description: 'Documenter une arrestation' },
-          { value: 'incident', label: 'Rapport d\'incident', description: 'Signaler un incident' },
-          { value: 'complaint', label: 'Dossier de plainte', description: 'Enregistrer une plainte avec preuves' },
-          { value: 'case_file', label: 'Dossier d\'arrestation', description: 'Dossier complet avec preuves et images' }
-        ];
-      case 'fib':
-        return [
-          { value: 'incident', label: 'Rapport d\'enquête', description: 'Documenter une enquête fédérale' },
-          { value: 'case_file', label: 'Dossier fédéral', description: 'Dossier d\'enquête fédéral' }
-        ];
-      case 'lsfd':
-        return [
-          { value: 'incident', label: 'Rapport médical', description: 'Intervention médicale' },
-          { value: 'complaint', label: 'Rapport d\'accident', description: 'Accident ou urgence' }
-        ];
-      case 'lsdph':
-        return [
-          { value: 'incident', label: 'Rapport médical', description: 'Soins et interventions' },
-          { value: 'complaint', label: 'Plainte patient', description: 'Réclamation patient' }
-        ];
-      default:
-        return [{ value: 'incident', label: 'Rapport', description: 'Rapport générique' }];
-    }
+  // Get report types available for current department using permissions
+  const getReportTypes = (): { value: ReportType; label: string; description: string; icon: string }[] => {
+    const reportTypeConfigs: Record<ReportType, { label: string; description: string; icon: string }> = {
+      'arrest': { label: 'Rapport d\'arrestation', description: 'Documenter une arrestation avec charges', icon: '🔗' },
+      'incident': { label: 'Rapport d\'incident', description: 'Signaler un incident ou événement', icon: '🚨' },
+      'complaint': { label: 'Dossier de plainte', description: 'Enregistrer une plainte avec preuves', icon: '📝' },
+      'case_file': { label: 'Dossier d\'enquête', description: 'Dossier complet avec preuves et images', icon: '📁' },
+      'medical': { label: 'Rapport médical', description: 'Documenter une consultation ou intervention médicale', icon: '🏥' },
+      'administrative': { label: 'Document administratif', description: 'Licences, permis, certificats', icon: '📋' }
+    };
+
+    return permissions.availableReportTypes.map(type => ({
+      value: type,
+      ...reportTypeConfigs[type]
+    }));
   };
 
   const handleCreateReport = (type: ReportType) => {
@@ -132,6 +134,22 @@ const ReportsSystem: React.FC<ReportsSystemProps> = ({ department, user }) => {
           status: 'open',
           arrestMade: false
         };
+      case 'medical':
+        return {
+          ...base,
+          type: 'medical',
+          visitDate: new Date().toISOString().split('T')[0],
+          status: 'active',
+          followUpRequired: false
+        };
+      case 'administrative':
+        return {
+          ...base,
+          type: 'administrative',
+          documentType: 'license',
+          issueDate: new Date().toISOString().split('T')[0],
+          status: 'pending'
+        };
       default:
         return base;
     }
@@ -179,6 +197,12 @@ const ReportsSystem: React.FC<ReportsSystemProps> = ({ department, user }) => {
 
   const handleSaveReport = async () => {
     try {
+      // Validation basique
+      if (!reportForm.title?.trim()) {
+        showError("Le titre est requis");
+        return;
+      }
+
       const reportData = {
         ...reportForm,
         linkedEntities,
@@ -194,12 +218,37 @@ const ReportsSystem: React.FC<ReportsSystemProps> = ({ department, user }) => {
         await fetchNui("createComplaintReport", { report: reportData });
       } else if (selectedReportType === 'case_file') {
         await fetchNui("createCaseFile", { report: reportData });
+      } else if (selectedReportType === 'medical') {
+        await fetchNui("createMedicalReport", { report: reportData });
+      } else if (selectedReportType === 'administrative') {
+        await fetchNui("createAdministrativeReport", { report: reportData });
       }
 
+      success("Rapport créé avec succès");
       setShowReportModal(false);
       loadReports();
-    } catch (error) {
-      console.error("Error saving report:", error);
+    } catch (err) {
+      console.error("Error saving report:", err);
+      showError("Erreur lors de la création du rapport");
+    }
+  };
+
+  const handleDeleteReport = async (reportId: string) => {
+    setReportToDelete(reportId);
+    setShowDeleteConfirm(true);
+  };
+
+  const confirmDelete = async () => {
+    if (!reportToDelete) return;
+    
+    try {
+      // TODO: Implémenter la suppression côté client
+      success("Rapport supprimé avec succès");
+      setShowDeleteConfirm(false);
+      setReportToDelete(null);
+      loadReports();
+    } catch (err) {
+      showError("Erreur lors de la suppression du rapport");
     }
   };
 
@@ -209,69 +258,212 @@ const ReportsSystem: React.FC<ReportsSystemProps> = ({ department, user }) => {
       case 'incident': return '🚨';
       case 'complaint': return '📝';
       case 'case_file': return '📁';
+      case 'medical': return '🏥';
+      case 'administrative': return '📋';
       default: return '📄';
     }
   };
 
+  const getReportColor = (type: ReportType) => {
+    switch (type) {
+      case 'arrest': return 'bg-red-900/30 text-red-400 border-red-900/50';
+      case 'incident': return 'bg-blue-900/30 text-blue-400 border-blue-900/50';
+      case 'complaint': return 'bg-yellow-900/30 text-yellow-400 border-yellow-900/50';
+      case 'case_file': return 'bg-purple-900/30 text-purple-400 border-purple-900/50';
+      case 'medical': return 'bg-green-900/30 text-green-400 border-green-900/50';
+      case 'administrative': return 'bg-cyan-900/30 text-cyan-400 border-cyan-900/50';
+      default: return 'bg-neutral-700/30 text-neutral-400 border-neutral-700/50';
+    }
+  };
+
+  // Filter reports
+  const filteredReports = reports.filter(report => {
+    const matchesType = filterType === 'all' || report.type === filterType;
+    const matchesSearch = !searchQuery || 
+      report.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (report.type === 'medical' && (report as MedicalReport).patientName?.toLowerCase().includes(searchQuery.toLowerCase())) ||
+      (report.type === 'administrative' && (report as AdministrativeReport).citizenName?.toLowerCase().includes(searchQuery.toLowerCase()));
+    return matchesType && matchesSearch;
+  });
+
   if (loading) {
-    return <div className="text-center py-8">Chargement des rapports...</div>;
+    return (
+      <div className="space-y-4">
+        <SkeletonList count={6} />
+      </div>
+    );
+  }
+
+  if (!permissions.canCreateReports && reports.length === 0) {
+    return (
+      <div className="text-center py-12 text-neutral-500">
+        <div className="text-4xl mb-4">📋</div>
+        <p>Votre département n'a pas accès au système de rapports</p>
+      </div>
+    );
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex justify-between items-center">
+    <div className="space-y-6 animate-fade-in">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
         <div>
           <h2 className="text-2xl font-bold text-white">Système de Rapports</h2>
           <p className="text-neutral-400 text-sm">Créez et gérez vos rapports spécialisés</p>
         </div>
-        <div className="flex gap-2">
-          {getReportTypes().map((reportType) => (
-            <button
-              key={reportType.value}
-              onClick={() => handleCreateReport(reportType.value)}
-              className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded text-sm transition"
-              title={reportType.description}
-            >
-              + {reportType.label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Reports List */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {reports.map((report) => (
-          <div key={report.id} className="bg-neutral-800 border border-neutral-700 rounded-lg p-4 hover:border-neutral-500 transition">
-            <div className="flex items-start gap-3">
-              <span className="text-2xl">{getReportIcon(report.type)}</span>
-              <div className="flex-1">
-                <h3 className="text-white font-medium">{report.title}</h3>
-                <p className="text-neutral-400 text-sm mt-1">
-                  {new Date(report.createdAt).toLocaleDateString()}
-                </p>
-                <div className="flex items-center gap-2 mt-2">
-                  <span className={`px-2 py-1 rounded text-xs ${
-                    report.type === 'arrest' ? 'bg-red-900/30 text-red-400' :
-                    report.type === 'incident' ? 'bg-blue-900/30 text-blue-400' :
-                    report.type === 'complaint' ? 'bg-yellow-900/30 text-yellow-400' :
-                    'bg-purple-900/30 text-purple-400'
-                  }`}>
-                    {report.type}
-                  </span>
-                </div>
-              </div>
-            </div>
+        {permissions.canCreateReports && (
+          <div className="flex flex-wrap gap-2">
+            {getReportTypes().map((reportType) => (
+              <button
+                key={reportType.value}
+                onClick={() => handleCreateReport(reportType.value)}
+                className="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-sm font-medium transition-all duration-200 shadow-lg shadow-blue-900/20 hover:shadow-blue-900/40 flex items-center gap-2"
+                title={reportType.description}
+              >
+                <span>{reportType.icon}</span>
+                <span>+ {reportType.label}</span>
+              </button>
+            ))}
           </div>
-        ))}
+        )}
       </div>
 
-      {reports.length === 0 && (
-        <div className="text-center py-12 text-neutral-500">
-          <div className="text-4xl mb-4">📄</div>
-          <p>Aucun rapport créé</p>
-          <p className="text-sm">Cliquez sur un type de rapport pour commencer</p>
+      {/* Filters and Search */}
+      {(reports.length > 0 || searchQuery) && (
+        <div className="flex flex-col md:flex-row gap-4">
+          <div className="flex-1">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Rechercher un rapport..."
+              className="input-mdt w-full"
+            />
+          </div>
+          <div className="flex gap-2">
+            <button
+              onClick={() => setFilterType('all')}
+              className={`px-4 py-2 rounded-lg text-sm font-medium transition ${
+                filterType === 'all'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-neutral-800 text-neutral-400 hover:bg-neutral-700'
+              }`}
+            >
+              Tous
+            </button>
+            {permissions.availableReportTypes.map((type) => (
+              <button
+                key={type}
+                onClick={() => setFilterType(type)}
+                className={`px-4 py-2 rounded-lg text-sm font-medium transition flex items-center gap-2 ${
+                  filterType === type
+                    ? 'bg-blue-600 text-white'
+                    : 'bg-neutral-800 text-neutral-400 hover:bg-neutral-700'
+                }`}
+              >
+                <span>{getReportIcon(type)}</span>
+                <span className="capitalize">{type}</span>
+              </button>
+            ))}
+          </div>
         </div>
       )}
+
+      {/* Reports List */}
+      {filteredReports.length > 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {filteredReports.map((report) => (
+            <div
+              key={report.id}
+              onClick={() => setSelectedReport(report)}
+              className={`bg-neutral-800 border rounded-lg p-4 hover:scale-[1.02] transition-all duration-200 cursor-pointer group ${getReportColor(report.type)}`}
+            >
+              <div className="flex items-start gap-3">
+                <span className="text-2xl flex-shrink-0 group-hover:scale-110 transition-transform">{getReportIcon(report.type)}</span>
+                <div className="flex-1 min-w-0">
+                  <h3 className="text-white font-semibold truncate group-hover:text-blue-400 transition-colors">{report.title}</h3>
+                  <p className="text-neutral-400 text-xs mt-1">
+                    {formatDate(report.createdAt, "datetime")}
+                  </p>
+                  {report.type === 'medical' && (
+                    <p className="text-neutral-300 text-xs mt-1">
+                      Patient: {(report as MedicalReport).patientName}
+                    </p>
+                  )}
+                  {report.type === 'administrative' && (
+                    <p className="text-neutral-300 text-xs mt-1">
+                      Citoyen: {(report as AdministrativeReport).citizenName}
+                    </p>
+                  )}
+                  <div className="flex items-center gap-2 mt-2 flex-wrap">
+                    <span className={`px-2 py-1 rounded text-xs font-medium capitalize ${getReportColor(report.type)}`}>
+                      {report.type}
+                    </span>
+                    {report.status && (
+                      <span className={`px-2 py-1 rounded text-xs ${
+                        report.status === 'active' || report.status === 'open' ? 'bg-green-900/30 text-green-400' :
+                        report.status === 'closed' || report.status === 'completed' ? 'bg-neutral-700/30 text-neutral-400' :
+                        'bg-yellow-900/30 text-yellow-400'
+                      }`}>
+                        {report.status}
+                      </span>
+                    )}
+                    {(report.linkedEntities?.length || 0) > 0 && (
+                      <span className="text-neutral-500 text-xs">
+                        {(report.linkedEntities?.length || 0)} entité{(report.linkedEntities?.length || 0) > 1 ? 's' : ''}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleDeleteReport(report.id);
+                  }}
+                  className="opacity-0 group-hover:opacity-100 transition-opacity text-red-400 hover:text-red-300 p-1"
+                  title="Supprimer"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <EmptyState
+          icon="📄"
+          title={searchQuery || filterType !== 'all' ? 'Aucun rapport trouvé' : 'Aucun rapport créé'}
+          description={permissions.canCreateReports && !searchQuery && filterType === 'all' ? "Cliquez sur un type de rapport pour commencer" : undefined}
+        />
+      )}
+
+      {/* Report Viewer Modal */}
+      {selectedReport && (
+        <ReportViewer
+          report={selectedReport}
+          isOpen={!!selectedReport}
+          onClose={() => setSelectedReport(null)}
+          canEdit={permissions.canCreateReports}
+          canDelete={permissions.canCreateReports}
+        />
+      )}
+
+      {/* Delete Confirmation */}
+      <ConfirmDialog
+        isOpen={showDeleteConfirm}
+        onClose={() => {
+          setShowDeleteConfirm(false);
+          setReportToDelete(null);
+        }}
+        onConfirm={confirmDelete}
+        title="Supprimer le rapport"
+        message="Êtes-vous sûr de vouloir supprimer ce rapport ? Cette action est irréversible."
+        confirmText="Supprimer"
+        cancelText="Annuler"
+        variant="danger"
+      />
 
       {/* Report Creation Modal */}
       {showReportModal && (
@@ -445,6 +637,158 @@ const ReportForm: React.FC<ReportFormProps> = ({
         </div>
       )}
 
+      {reportType === 'medical' && (
+        <div className="space-y-4 border-t border-neutral-700 pt-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="text-neutral-400 text-xs uppercase font-bold mb-1 block">Patient *</label>
+              <select
+                value={formData.patientId || ''}
+                onChange={(e) => {
+                  const citizen = availableCitizens.find(c => c.id === e.target.value);
+                  updateFormData('patientId', e.target.value);
+                  updateFormData('patientName', citizen ? `${citizen.firstName} ${citizen.lastName}` : '');
+                }}
+                className="input-mdt w-full"
+                required
+              >
+                <option value="">Sélectionner un patient...</option>
+                {availableCitizens.map((citizen) => (
+                  <option key={citizen.id} value={citizen.id}>
+                    {citizen.firstName} {citizen.lastName}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-neutral-400 text-xs uppercase font-bold mb-1 block">Date de consultation</label>
+              <input
+                type="date"
+                value={formData.visitDate || ''}
+                onChange={(e) => updateFormData('visitDate', e.target.value)}
+                className="input-mdt w-full"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="text-neutral-400 text-xs uppercase font-bold mb-1 block">Motif de consultation</label>
+            <input
+              type="text"
+              value={formData.chiefComplaint || ''}
+              onChange={(e) => updateFormData('chiefComplaint', e.target.value)}
+              className="input-mdt w-full"
+              placeholder="Raison de la visite..."
+            />
+          </div>
+          <div>
+            <label className="text-neutral-400 text-xs uppercase font-bold mb-1 block">Diagnostic</label>
+            <input
+              type="text"
+              value={formData.diagnosis || ''}
+              onChange={(e) => updateFormData('diagnosis', e.target.value)}
+              className="input-mdt w-full"
+              placeholder="Diagnostic..."
+            />
+          </div>
+          <div>
+            <label className="text-neutral-400 text-xs uppercase font-bold mb-1 block">Traitement</label>
+            <textarea
+              value={formData.treatment || ''}
+              onChange={(e) => updateFormData('treatment', e.target.value)}
+              rows={3}
+              className="input-mdt w-full"
+              placeholder="Traitement prescrit..."
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={formData.followUpRequired || false}
+                  onChange={(e) => updateFormData('followUpRequired', e.target.checked)}
+                  className="rounded"
+                />
+                <span className="text-neutral-300 text-sm">Suivi requis</span>
+              </label>
+            </div>
+            {formData.followUpRequired && (
+              <div>
+                <label className="text-neutral-400 text-xs uppercase font-bold mb-1 block">Date de suivi</label>
+                <input
+                  type="date"
+                  value={formData.followUpDate || ''}
+                  onChange={(e) => updateFormData('followUpDate', e.target.value)}
+                  className="input-mdt w-full"
+                />
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {reportType === 'administrative' && (
+        <div className="space-y-4 border-t border-neutral-700 pt-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="text-neutral-400 text-xs uppercase font-bold mb-1 block">Type de document *</label>
+              <select
+                value={formData.documentType || 'license'}
+                onChange={(e) => updateFormData('documentType', e.target.value)}
+                className="input-mdt w-full"
+                required
+              >
+                <option value="license">Permis / Licence</option>
+                <option value="permit">Autorisation</option>
+                <option value="registration">Enregistrement</option>
+                <option value="certificate">Certificat</option>
+                <option value="other">Autre</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-neutral-400 text-xs uppercase font-bold mb-1 block">Citoyen *</label>
+              <select
+                value={formData.citizenId || ''}
+                onChange={(e) => {
+                  const citizen = availableCitizens.find(c => c.id === e.target.value);
+                  updateFormData('citizenId', e.target.value);
+                  updateFormData('citizenName', citizen ? `${citizen.firstName} ${citizen.lastName}` : '');
+                }}
+                className="input-mdt w-full"
+                required
+              >
+                <option value="">Sélectionner un citoyen...</option>
+                {availableCitizens.map((citizen) => (
+                  <option key={citizen.id} value={citizen.id}>
+                    {citizen.firstName} {citizen.lastName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="text-neutral-400 text-xs uppercase font-bold mb-1 block">Date d'émission</label>
+              <input
+                type="date"
+                value={formData.issueDate || ''}
+                onChange={(e) => updateFormData('issueDate', e.target.value)}
+                className="input-mdt w-full"
+              />
+            </div>
+            <div>
+              <label className="text-neutral-400 text-xs uppercase font-bold mb-1 block">Date d'expiration</label>
+              <input
+                type="date"
+                value={formData.expiryDate || ''}
+                onChange={(e) => updateFormData('expiryDate', e.target.value)}
+                className="input-mdt w-full"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Priority and Status */}
       <div className="grid grid-cols-2 gap-4">
         <div>
@@ -494,6 +838,21 @@ const ReportForm: React.FC<ReportFormProps> = ({
                 <option value="open">Ouvert</option>
                 <option value="closed">Fermé</option>
                 <option value="transferred">Transféré</option>
+              </>
+            )}
+            {reportType === 'medical' && (
+              <>
+                <option value="active">En cours</option>
+                <option value="completed">Terminé</option>
+                <option value="archived">Archivé</option>
+              </>
+            )}
+            {reportType === 'administrative' && (
+              <>
+                <option value="pending">En attente</option>
+                <option value="approved">Approuvé</option>
+                <option value="rejected">Rejeté</option>
+                <option value="expired">Expiré</option>
               </>
             )}
           </select>

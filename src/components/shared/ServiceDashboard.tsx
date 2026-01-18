@@ -19,6 +19,8 @@ import type {
   VehicleRecord
 } from "../../types";
 import { serviceConfigs, type ServiceConfig } from "../../config/serviceConfig";
+import { getPermissions } from "../../config/permissions";
+import { formatDate } from "../../utils/dateUtils";
 import UnitManagement from "../units/UnitManagement";
 import SharedNotes from "./SharedNotes";
 import ReportsSystem from "./ReportsSystem";
@@ -29,10 +31,20 @@ import Investigations from "./Investigations";
 
 // NavItem will be defined inside component to access config
 
-const StatCard = ({ label, value, color }: any) => (
-  <div className="bg-neutral-800/50 border border-neutral-700 p-4 rounded-lg flex flex-col items-start shadow-sm">
-    <span className="text-neutral-400 text-[10px] uppercase font-bold tracking-wider mb-1">{label}</span>
-    <span className={`text-2xl font-bold ${color}`}>{value}</span>
+const StatCard = ({ label, value, color, icon, trend }: any) => (
+  <div className="bg-neutral-800/50 border border-neutral-700 p-4 rounded-lg flex flex-col items-start shadow-lg hover:shadow-xl transition-all duration-300 hover:scale-[1.02] group">
+    <div className="flex items-center justify-between w-full mb-2">
+      <span className="text-neutral-400 text-[10px] uppercase font-bold tracking-wider">{label}</span>
+      {icon && <div className="text-neutral-600 group-hover:text-neutral-400 transition-colors">{icon}</div>}
+    </div>
+    <div className="flex items-baseline gap-2">
+      <span className={`text-3xl font-bold ${color}`}>{value}</span>
+      {trend && (
+        <span className={`text-xs flex items-center gap-1 ${trend > 0 ? "text-green-400" : "text-red-400"}`}>
+          {trend > 0 ? "↑" : "↓"} {Math.abs(trend)}%
+        </span>
+      )}
+    </div>
   </div>
 );
 
@@ -53,12 +65,10 @@ const ServiceDashboard: React.FC<ServiceDashboardProps> = ({
 }) => {
   const { visible, setVisible } = useVisibility();
   const config: ServiceConfig = serviceConfigs[department];
-
-  // Check if department can manage units
-  const canManageUnits = ['lspd', 'fib', 'lsfd', 'lsdph'].includes(department);
+  const permissions = getPermissions(department);
 
   // NavItem component with service color
-  const NavItem = ({ icon, label, active, onClick }: any) => {
+  const NavItem = ({ icon, label, active, onClick, badge }: any) => {
     // Map primary color to Tailwind class
     const colorMap: Record<string, string> = {
       blue: "blue-500",
@@ -73,14 +83,33 @@ const ServiceDashboard: React.FC<ServiceDashboardProps> = ({
     return (
       <button
         onClick={onClick}
-        className={`w-full flex items-center gap-3 px-4 py-3 text-sm font-medium transition-all duration-200 border-l-2 ${
-          active
-            ? `bg-neutral-800 border-${activeColor} text-${activeColor}`
-            : "text-neutral-400 hover:bg-neutral-800/50 hover:text-neutral-200 border-transparent"
-        }`}
+        className={`
+          w-full flex items-center justify-between gap-3 px-4 py-3 text-sm font-medium 
+          transition-all duration-200 border-l-2 relative group
+          ${
+            active
+              ? `bg-gradient-to-r from-neutral-800 to-neutral-800/50 border-${activeColor} text-${activeColor} shadow-lg shadow-${activeColor}/10`
+              : "text-neutral-400 hover:bg-neutral-800/50 hover:text-neutral-200 border-transparent hover:border-neutral-600"
+          }
+        `}
       >
-        {icon}
-        <span>{label}</span>
+        <div className="flex items-center gap-3">
+          <span className={`transition-transform ${active ? "scale-110" : "group-hover:scale-105"}`}>
+            {icon}
+          </span>
+          <span>{label}</span>
+        </div>
+        {badge !== undefined && badge > 0 && (
+          <span className={`
+            px-2 py-0.5 rounded-full text-xs font-bold
+            ${active ? `bg-${activeColor}/20 text-${activeColor}` : "bg-neutral-700 text-neutral-400"}
+          `}>
+            {badge}
+          </span>
+        )}
+        {active && (
+          <div className={`absolute right-0 top-1/2 transform -translate-y-1/2 w-1 h-8 bg-${activeColor} rounded-l-full`} />
+        )}
       </button>
     );
   };
@@ -312,88 +341,105 @@ const ServiceDashboard: React.FC<ServiceDashboardProps> = ({
               label="Tableau de bord" 
               icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" /></svg>} 
             />
-            <NavItem 
-              active={activeTab === 'profiles'} 
-              onClick={() => {
-                setActiveTab('profiles');
-                setSelectedCitizen(null);
-                setSelectedVehicle(null);
-                setSelectedWarrant(null);
-              }}
-              label="Fichiers Citoyens" 
-              icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg>} 
-            />
-            <NavItem 
-              active={activeTab === 'vehicles'} 
-              onClick={() => {
-                setActiveTab('vehicles');
-                setSelectedCitizen(null);
-                setSelectedVehicle(null);
-                setSelectedWarrant(null);
-              }}
-              label="Véhicules" 
-              icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>} 
-            />
+            {permissions.canViewCitizens && (
+              <NavItem 
+                active={activeTab === 'profiles'} 
+                onClick={() => {
+                  setActiveTab('profiles');
+                  setSelectedCitizen(null);
+                  setSelectedVehicle(null);
+                  setSelectedWarrant(null);
+                }}
+                label="Fichiers Citoyens" 
+                icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg>} 
+              />
+            )}
+            {permissions.canViewVehicles && (
+              <NavItem 
+                active={activeTab === 'vehicles'} 
+                onClick={() => {
+                  setActiveTab('vehicles');
+                  setSelectedCitizen(null);
+                  setSelectedVehicle(null);
+                  setSelectedWarrant(null);
+                }}
+                label="Véhicules" 
+                icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>} 
+              />
+            )}
             
-            <div className="px-6 pb-2 pt-6 text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Rapports</div>
-            <NavItem
-              active={activeTab === 'reports'}
-              onClick={() => {
-                setActiveTab('reports');
-                setSelectedCitizen(null);
-                setSelectedVehicle(null);
-                setSelectedWarrant(null);
-              }}
-              label="Système de Rapports"
-              icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>}
-            />
+            {permissions.canCreateReports && (
+              <>
+                <div className="px-6 pb-2 pt-6 text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Rapports</div>
+                <NavItem
+                  active={activeTab === 'reports'}
+                  onClick={() => {
+                    setActiveTab('reports');
+                    setSelectedCitizen(null);
+                    setSelectedVehicle(null);
+                    setSelectedWarrant(null);
+                  }}
+                  label="Système de Rapports"
+                  icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>}
+                />
+              </>
+            )}
 
-            <div className="px-6 pb-2 pt-6 text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Enquêtes</div>
-            <NavItem
-              active={activeTab === 'investigations'}
-              onClick={() => {
-                setActiveTab('investigations');
-                setSelectedCitizen(null);
-                setSelectedVehicle(null);
-                setSelectedWarrant(null);
-              }}
-              label="Dossiers d'Enquête"
-              icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>}
-            />
+            {permissions.canViewInvestigations && (
+              <>
+                <div className="px-6 pb-2 pt-6 text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Enquêtes</div>
+                <NavItem
+                  active={activeTab === 'investigations'}
+                  onClick={() => {
+                    setActiveTab('investigations');
+                    setSelectedCitizen(null);
+                    setSelectedVehicle(null);
+                    setSelectedWarrant(null);
+                  }}
+                  label="Dossiers d'Enquête"
+                  icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>}
+                />
+              </>
+            )}
 
-            <div className="px-6 pb-2 pt-6 text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Base de Données</div>
-            <NavItem
-              active={activeTab === 'criminal_records'}
-              onClick={() => {
-                setActiveTab('criminal_records');
-                setSelectedCitizen(null);
-                setSelectedVehicle(null);
-                setSelectedWarrant(null);
-              }}
-              label="Casiers Judiciaires"
-              icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>}
-            />
+            {(permissions.canViewCriminalRecords || permissions.canViewWarrants) && (
+              <div className="px-6 pb-2 pt-6 text-[10px] font-bold text-neutral-500 uppercase tracking-wider">Base de Données</div>
+            )}
+            {permissions.canViewCriminalRecords && (
+              <NavItem
+                active={activeTab === 'criminal_records'}
+                onClick={() => {
+                  setActiveTab('criminal_records');
+                  setSelectedCitizen(null);
+                  setSelectedVehicle(null);
+                  setSelectedWarrant(null);
+                }}
+                label="Casiers Judiciaires"
+                icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>}
+              />
+            )}
 
-            <NavItem
-              active={activeTab === 'warrants'}
-              onClick={() => {
-                setActiveTab('warrants');
-                setSelectedCitizen(null);
-                setSelectedVehicle(null);
-                setSelectedWarrant(null);
-              }}
-              label="Mandats & Avis"
-              icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>}
-            />
+            {permissions.canViewWarrants && (
+              <NavItem
+                active={activeTab === 'warrants'}
+                onClick={() => {
+                  setActiveTab('warrants');
+                  setSelectedCitizen(null);
+                  setSelectedVehicle(null);
+                  setSelectedWarrant(null);
+                }}
+                label="Mandats & Avis"
+                icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>}
+              />
+            )}
 
-            {canManageUnits && (
+            {permissions.canManageUnits && (
               <NavItem
                 active={activeTab === 'units'}
                 onClick={() => {
                   setActiveTab('units');
                   setSelectedCitizen(null);
                   setSelectedVehicle(null);
-                  setSelectedIncident(null);
                   setSelectedWarrant(null);
                 }}
                 label="Unités"
@@ -401,17 +447,19 @@ const ServiceDashboard: React.FC<ServiceDashboardProps> = ({
               />
             )}
 
-            <NavItem
-              active={activeTab === 'notes'}
-              onClick={() => {
-                setActiveTab('notes');
-                setSelectedCitizen(null);
-                setSelectedVehicle(null);
-                setSelectedWarrant(null);
-              }}
-              label="Notes Partagées"
-              icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>}
-            />
+            {permissions.canViewSharedNotes && (
+              <NavItem
+                active={activeTab === 'notes'}
+                onClick={() => {
+                  setActiveTab('notes');
+                  setSelectedCitizen(null);
+                  setSelectedVehicle(null);
+                  setSelectedWarrant(null);
+                }}
+                label="Notes Partagées"
+                icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>}
+              />
+            )}
 
           </div>
 
@@ -473,7 +521,7 @@ const ServiceDashboard: React.FC<ServiceDashboardProps> = ({
             </div>
             
             <div className="flex items-center gap-3">
-              {activeTab === 'warrants' && (
+              {activeTab === 'warrants' && permissions.canCreateWarrants && (
                 <button 
                   onClick={handleCreateWarrant}
                   className="bg-blue-600 hover:bg-blue-500 text-white border-none shadow-lg shadow-blue-900/20 px-4 py-2 rounded text-sm font-medium flex items-center gap-2 transition"
@@ -491,11 +539,47 @@ const ServiceDashboard: React.FC<ServiceDashboardProps> = ({
             {activeTab === 'dashboard' && (
               <div className="space-y-6 animate-fade-in">
                 {/* Stats Row */}
-                <div className="grid grid-cols-4 gap-4">
-                  <StatCard label="Unités Actives" value={dashboardStats.activeUnits.toString()} color="text-white" />
-                  <StatCard label="Appels en attente" value={dashboardStats.pendingCalls.toString()} color="text-yellow-400" />
-                  <StatCard label="Avis de recherche" value={dashboardStats.activeWarrants.toString()} color="text-red-400" />
-                  <StatCard label="Rapports (24h)" value={dashboardStats.reports24h.toString()} color="text-blue-400" />
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                  <StatCard
+                    label="Unités Actives"
+                    value={dashboardStats.activeUnits.toString()}
+                    color="text-white"
+                    icon={
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+                      </svg>
+                    }
+                  />
+                  <StatCard
+                    label="Appels en attente"
+                    value={dashboardStats.pendingCalls.toString()}
+                    color="text-yellow-400"
+                    icon={
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
+                      </svg>
+                    }
+                  />
+                  <StatCard
+                    label="Avis de recherche"
+                    value={dashboardStats.activeWarrants.toString()}
+                    color="text-red-400"
+                    icon={
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                      </svg>
+                    }
+                  />
+                  <StatCard
+                    label="Rapports (24h)"
+                    value={dashboardStats.reports24h.toString()}
+                    color="text-blue-400"
+                    icon={
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                      </svg>
+                    }
+                  />
                 </div>
 
                 {/* Dashboard Grid */}
@@ -524,17 +608,19 @@ const ServiceDashboard: React.FC<ServiceDashboardProps> = ({
             )}
 
             {/* CITIZENS / PROFILES */}
-            {activeTab === 'profiles' && !selectedCitizen && (
-              <div className="animate-fade-in max-w-2xl mx-auto mt-10">
+            {activeTab === 'profiles' && permissions.canViewCitizens && !selectedCitizen && (
+              <div className="animate-fade-in max-w-3xl mx-auto">
                 <div className="text-center mb-8">
-                  <h2 className="text-2xl font-bold text-white mb-2">Base de données Civile</h2>
+                  <h2 className="text-3xl font-bold text-white mb-3 bg-gradient-to-r from-white to-neutral-300 bg-clip-text text-transparent">
+                    Base de données Civile
+                  </h2>
                   <p className="text-neutral-400">Recherchez un citoyen par son nom, prénom ou numéro de téléphone.</p>
                 </div>
                 
-                <div className="flex gap-2">
+                <div className="flex gap-3 mb-6">
                   <input 
                     type="text" 
-                    className="input-mdt py-4 text-lg flex-1" 
+                    className="input-mdt py-4 text-lg flex-1 shadow-lg" 
                     placeholder="Entrez une identité..."
                     value={citizenSearchQuery}
                     onChange={(e) => setCitizenSearchQuery(e.target.value)}
@@ -542,30 +628,57 @@ const ServiceDashboard: React.FC<ServiceDashboardProps> = ({
                   />
                   <button 
                     onClick={searchCitizens}
-                    className="bg-blue-600 hover:bg-blue-500 text-white px-8 rounded font-bold transition shadow-lg shadow-blue-900/20"
+                    className="bg-gradient-to-r from-blue-600 to-blue-500 hover:from-blue-500 hover:to-blue-400 text-white px-8 py-4 rounded-lg font-bold transition-all shadow-lg shadow-blue-900/30 hover:shadow-blue-900/50 hover:scale-105 flex items-center gap-2"
                   >
+                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                    </svg>
                     Rechercher
                   </button>
                 </div>
 
                 {citizenSearchResults.length > 0 && (
-                  <div className="mt-6 space-y-2">
+                  <div className="mt-6 space-y-3">
                     {citizenSearchResults.map((citizen) => (
                       <div 
                         key={citizen.id}
                         onClick={() => setSelectedCitizen(citizen)}
-                        className="bg-neutral-800 border border-neutral-700 rounded p-4 hover:border-blue-500 transition cursor-pointer"
+                        className="bg-neutral-800/80 border border-neutral-700 rounded-lg p-4 hover:border-blue-500 hover:bg-neutral-800 transition-all duration-200 cursor-pointer group shadow-md hover:shadow-xl hover:scale-[1.01]"
                       >
                         <div className="flex justify-between items-center">
-                          <div>
-                            <div className="text-white font-medium">{citizen.firstName} {citizen.lastName}</div>
-                            <div className="text-neutral-400 text-sm">
-                              {citizen.dateOfBirth && `DOB: ${citizen.dateOfBirth}`}
-                              {citizen.phone && ` • ${citizen.phone}`}
+                          <div className="flex items-center gap-4 flex-1 min-w-0">
+                            <div className="w-12 h-12 rounded-full bg-gradient-to-br from-neutral-700 to-neutral-800 flex items-center justify-center text-white font-bold border-2 border-neutral-600 group-hover:border-blue-500 transition-colors">
+                              {citizen.firstName[0]}{citizen.lastName[0]}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <div className="text-white font-semibold group-hover:text-blue-400 transition-colors">
+                                {citizen.firstName} {citizen.lastName}
+                              </div>
+                              <div className="text-neutral-400 text-sm flex items-center gap-3 mt-1">
+                                {citizen.dateOfBirth && (
+                                  <span className="flex items-center gap-1">
+                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                                    </svg>
+                                    {citizen.dateOfBirth}
+                                  </span>
+                                )}
+                                {citizen.phone && (
+                                  <span className="flex items-center gap-1">
+                                    <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
+                                    </svg>
+                                    {citizen.phone}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </div>
                           {citizen.warrants && citizen.warrants.length > 0 && (
-                            <span className="bg-red-900/30 text-red-400 px-2 py-1 rounded text-xs font-bold">
+                            <span className="bg-red-900/40 border border-red-700/50 text-red-400 px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-red-900/20">
+                              <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+                              </svg>
                               {citizen.warrants.length} Mandat{citizen.warrants.length > 1 ? 's' : ''}
                             </span>
                           )}
@@ -578,7 +691,7 @@ const ServiceDashboard: React.FC<ServiceDashboardProps> = ({
             )}
 
             {/* CITIZEN DETAIL VIEW */}
-            {activeTab === 'profiles' && selectedCitizen && (
+            {activeTab === 'profiles' && permissions.canViewCitizens && selectedCitizen && (
               <div className="animate-fade-in max-w-4xl mx-auto">
                 <button 
                   onClick={() => setSelectedCitizen(null)}
@@ -634,7 +747,7 @@ const ServiceDashboard: React.FC<ServiceDashboardProps> = ({
             )}
 
             {/* VEHICLES */}
-            {activeTab === 'vehicles' && !selectedVehicle && (
+            {activeTab === 'vehicles' && permissions.canViewVehicles && !selectedVehicle && (
               <div className="animate-fade-in max-w-2xl mx-auto mt-10">
                 <div className="text-center mb-8">
                   <h2 className="text-2xl font-bold text-white mb-2">Base de données Véhicules</h2>
@@ -687,7 +800,7 @@ const ServiceDashboard: React.FC<ServiceDashboardProps> = ({
             )}
 
             {/* VEHICLE DETAIL VIEW */}
-            {activeTab === 'vehicles' && selectedVehicle && (
+            {activeTab === 'vehicles' && permissions.canViewVehicles && selectedVehicle && (
               <div className="animate-fade-in max-w-4xl mx-auto">
                 <button 
                   onClick={() => setSelectedVehicle(null)}
@@ -741,7 +854,7 @@ const ServiceDashboard: React.FC<ServiceDashboardProps> = ({
             )}
 
             {/* WARRANTS */}
-            {activeTab === 'warrants' && !selectedWarrant && !showWarrantModal && (
+            {activeTab === 'warrants' && permissions.canViewWarrants && !selectedWarrant && !showWarrantModal && (
               <div className="animate-fade-in">
                 <div className="space-y-3">
                   {warrants.length > 0 ? (
@@ -786,7 +899,7 @@ const ServiceDashboard: React.FC<ServiceDashboardProps> = ({
             )}
 
             {/* WARRANT DETAIL VIEW */}
-            {activeTab === 'warrants' && selectedWarrant && !showWarrantModal && (
+            {activeTab === 'warrants' && permissions.canViewWarrants && selectedWarrant && !showWarrantModal && (
               <div className="animate-fade-in max-w-4xl mx-auto">
                 <button 
                   onClick={() => setSelectedWarrant(null)}
@@ -818,7 +931,7 @@ const ServiceDashboard: React.FC<ServiceDashboardProps> = ({
                       </div>
                       <div>
                         <div className="text-neutral-400 text-xs uppercase font-bold mb-1">Date d'émission</div>
-                        <div className="text-white">{new Date(selectedWarrant.issuedDate).toLocaleString()}</div>
+                        <div className="text-white">{formatDate(selectedWarrant.issuedDate, "datetime")}</div>
                       </div>
                       <div>
                         <div className="text-neutral-400 text-xs uppercase font-bold mb-1">Priorité</div>
@@ -845,27 +958,27 @@ const ServiceDashboard: React.FC<ServiceDashboardProps> = ({
             )}
 
             {/* UNITS */}
-            {activeTab === 'units' && canManageUnits && (
+            {activeTab === 'units' && permissions.canManageUnits && (
               <UnitManagement department={department} userId={user.id} />
             )}
 
             {/* REPORTS SYSTEM */}
-            {activeTab === 'reports' && (
+            {activeTab === 'reports' && permissions.canCreateReports && (
               <ReportsSystem department={department} user={user} />
             )}
 
             {/* INVESTIGATIONS */}
-            {activeTab === 'investigations' && (
+            {activeTab === 'investigations' && permissions.canViewInvestigations && (
               <Investigations department={department} user={user} />
             )}
 
             {/* CRIMINAL RECORDS */}
-            {activeTab === 'criminal_records' && (
+            {activeTab === 'criminal_records' && permissions.canViewCriminalRecords && (
               <CriminalRecords department={department} />
             )}
 
             {/* SHARED NOTES */}
-            {activeTab === 'notes' && (
+            {activeTab === 'notes' && permissions.canViewSharedNotes && (
               <SharedNotes department={department} userId={user.id} userName={user.fullName} />
             )}
 

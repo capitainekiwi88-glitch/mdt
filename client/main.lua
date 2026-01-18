@@ -327,6 +327,18 @@ RegisterNUICallback('createCaseFile', function(data, cb)
     cb({success = true, id = report.id})
 end)
 
+RegisterNUICallback('createMedicalReport', function(data, cb)
+    local report = data.report
+    report.id = GenerateId()
+    cb({success = true, id = report.id})
+end)
+
+RegisterNUICallback('createAdministrativeReport', function(data, cb)
+    local report = data.report
+    report.id = GenerateId()
+    cb({success = true, id = report.id})
+end)
+
 RegisterNUICallback('getInvestigationCases', function(data, cb)
     local department = data.department or "lspd"
     local cases = {}
